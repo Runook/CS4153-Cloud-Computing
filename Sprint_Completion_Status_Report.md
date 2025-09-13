@@ -321,12 +321,11 @@ def delete_event(event_id: UUID):
 ```
 
 ## Links to Recording of Demo
-
-[To be provided - Your Demo Video URL]
+https://youtu.be/rQNZIjXxS64
 
 ## Link to GitHub Repository  
+https://github.com/Runook/CS4153-Cloud-Computing
 
-[To be provided - Your GitHub Repository URL]
 3. Incomplete Work ❌
 
 Items planned but not completed:
