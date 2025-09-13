@@ -14,6 +14,8 @@ from typing import Optional
 from models.person import PersonCreate, PersonRead, PersonUpdate
 from models.address import AddressCreate, AddressRead, AddressUpdate
 from models.health import Health
+from models.organization import OrganizationCreate, OrganizationRead, OrganizationUpdate
+from models.event import EventCreate, EventRead, EventUpdate
 
 port = int(os.environ.get("FASTAPIPORT", 8000))
 
@@ -22,11 +24,13 @@ port = int(os.environ.get("FASTAPIPORT", 8000))
 # -----------------------------------------------------------------------------
 persons: Dict[UUID, PersonRead] = {}
 addresses: Dict[UUID, AddressRead] = {}
+organizations: Dict[UUID, OrganizationRead] = {}
+events: Dict[UUID, EventRead] = {}
 
 app = FastAPI(
-    title="Person/Address API",
-    description="Demo FastAPI app using Pydantic v2 models for Person and Address",
-    version="0.1.0",
+    title="Person/Address/Organization/Event API",
+    description="Demo FastAPI app using Pydantic v2 models for Person, Address, Organization, and Event resources",
+    version="0.2.0",
 )
 
 # -----------------------------------------------------------------------------
@@ -160,11 +164,167 @@ def update_person(person_id: UUID, update: PersonUpdate):
     return persons[person_id]
 
 # -----------------------------------------------------------------------------
+# Organization endpoints
+# -----------------------------------------------------------------------------
+@app.post("/organizations", response_model=OrganizationRead, status_code=201)
+def create_organization(organization: OrganizationCreate):
+    """Create a new organization."""
+    org_read = OrganizationRead(**organization.model_dump())
+    organizations[org_read.id] = org_read
+    return org_read
+
+@app.get("/organizations", response_model=List[OrganizationRead])
+def list_organizations(
+    name: Optional[str] = Query(None, description="Filter by organization name"),
+    organization_type: Optional[str] = Query(None, description="Filter by organization type"),
+    founded_year: Optional[int] = Query(None, description="Filter by founded year"),
+    email: Optional[str] = Query(None, description="Filter by email"),
+):
+    """Get all organizations with optional filtering."""
+    results = list(organizations.values())
+    
+    if name is not None:
+        results = [o for o in results if name.lower() in o.name.lower()]
+    if organization_type is not None:
+        results = [o for o in results if o.organization_type == organization_type]
+    if founded_year is not None:
+        results = [o for o in results if o.founded_year == founded_year]
+    if email is not None:
+        results = [o for o in results if o.email == email]
+    
+    return results
+
+@app.get("/organizations/{organization_id}", response_model=OrganizationRead)
+def get_organization(organization_id: UUID):
+    """Get a specific organization by ID."""
+    if organization_id not in organizations:
+        raise HTTPException(status_code=404, detail="Organization not found")
+    return organizations[organization_id]
+
+@app.patch("/organizations/{organization_id}", response_model=OrganizationRead)
+def update_organization(organization_id: UUID, update: OrganizationUpdate):
+    """Update an existing organization."""
+    if organization_id not in organizations:
+        raise HTTPException(status_code=404, detail="Organization not found")
+    stored = organizations[organization_id].model_dump()
+    stored.update(update.model_dump(exclude_unset=True))
+    # Update the updated_at timestamp
+    stored['updated_at'] = datetime.utcnow()
+    organizations[organization_id] = OrganizationRead(**stored)
+    return organizations[organization_id]
+
+@app.delete("/organizations/{organization_id}", status_code=204)
+def delete_organization(organization_id: UUID):
+    """Delete an organization."""
+    if organization_id not in organizations:
+        raise HTTPException(status_code=404, detail="Organization not found")
+    del organizations[organization_id]
+
+# -----------------------------------------------------------------------------
+# Event endpoints
+# -----------------------------------------------------------------------------
+@app.post("/events", response_model=EventRead, status_code=201)
+def create_event(event: EventCreate):
+    """Create a new event."""
+    event_read = EventRead(**event.model_dump())
+    events[event_read.id] = event_read
+    return event_read
+
+@app.get("/events", response_model=List[EventRead])
+def list_events(
+    title: Optional[str] = Query(None, description="Filter by event title (partial match)"),
+    category: Optional[str] = Query(None, description="Filter by event category"),
+    status: Optional[str] = Query(None, description="Filter by event status"),
+    priority: Optional[str] = Query(None, description="Filter by event priority"),
+    location: Optional[str] = Query(None, description="Filter by location (partial match)"),
+    organizer_email: Optional[str] = Query(None, description="Filter by organizer email"),
+    start_date_from: Optional[str] = Query(None, description="Filter events starting from this date (YYYY-MM-DD)"),
+    start_date_to: Optional[str] = Query(None, description="Filter events starting before this date (YYYY-MM-DD)"),
+):
+    """Get all events with optional filtering."""
+    results = list(events.values())
+    
+    if title is not None:
+        results = [e for e in results if title.lower() in e.title.lower()]
+    if category is not None:
+        results = [e for e in results if e.category == category]
+    if status is not None:
+        results = [e for e in results if e.status == status]
+    if priority is not None:
+        results = [e for e in results if e.priority == priority]
+    if location is not None:
+        results = [e for e in results if e.location and location.lower() in e.location.lower()]
+    if organizer_email is not None:
+        results = [e for e in results if e.organizer_email == organizer_email]
+    
+    # Date range filtering
+    if start_date_from is not None:
+        try:
+            from_date = datetime.fromisoformat(start_date_from + "T00:00:00")
+            results = [e for e in results if e.start_date >= from_date]
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid start_date_from format. Use YYYY-MM-DD")
+    
+    if start_date_to is not None:
+        try:
+            to_date = datetime.fromisoformat(start_date_to + "T23:59:59")
+            results = [e for e in results if e.start_date <= to_date]
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid start_date_to format. Use YYYY-MM-DD")
+    
+    return results
+
+@app.get("/events/{event_id}", response_model=EventRead)
+def get_event(event_id: UUID):
+    """Get a specific event by ID."""
+    if event_id not in events:
+        raise HTTPException(status_code=404, detail="Event not found")
+    return events[event_id]
+
+@app.patch("/events/{event_id}", response_model=EventRead)
+def update_event(event_id: UUID, update: EventUpdate):
+    """Update an existing event."""
+    if event_id not in events:
+        raise HTTPException(status_code=404, detail="Event not found")
+    stored = events[event_id].model_dump()
+    stored.update(update.model_dump(exclude_unset=True))
+    # Update the updated_at timestamp
+    stored['updated_at'] = datetime.utcnow()
+    events[event_id] = EventRead(**stored)
+    return events[event_id]
+
+@app.delete("/events/{event_id}", status_code=204)
+def delete_event(event_id: UUID):
+    """Delete an event."""
+    if event_id not in events:
+        raise HTTPException(status_code=404, detail="Event not found")
+    del events[event_id]
+
+# -----------------------------------------------------------------------------
 # Root
 # -----------------------------------------------------------------------------
 @app.get("/")
 def root():
-    return {"message": "Welcome to the Person/Address API. See /docs for OpenAPI UI."}
+    return {
+        "message": "Welcome to the Person/Address/Organization/Event API",
+        "description": "A comprehensive microservice for managing people, addresses, organizations, and events",
+        "version": "0.2.0",
+        "endpoints": {
+            "health": "/health",
+            "docs": "/docs",
+            "redoc": "/redoc",
+            "persons": "/persons",
+            "addresses": "/addresses",
+            "organizations": "/organizations",
+            "events": "/events"
+        },
+        "features": [
+            "Full CRUD operations for all resources",
+            "Advanced filtering and search",
+            "Comprehensive data validation",
+            "OpenAPI/Swagger documentation"
+        ]
+    }
 
 # -----------------------------------------------------------------------------
 # Entrypoint for `python main.py`
